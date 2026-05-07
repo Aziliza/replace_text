@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文本替换工具</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📝 图像文本替换工具</h1>
+            <p class="subtitle">上传图片，识别文本，轻松替换或删除</p>
+            <div class="header-tools">
+                <button class="btn btn-log" id="showLogBtn">
+                    <span>📋</span> 查看日志
+                </button>
+            </div>
+        </header>
+
+        <!-- 上传区域 -->
+        <div class="upload-section" id="uploadSection">
+            <div class="upload-area" id="uploadArea">
+                <div class="upload-icon">📷</div>
+                <div class="upload-text">
+                    <p class="upload-title">拖放图片到这里</p>
+                    <p class="upload-subtitle">或</p>
+                    <label class="upload-btn">
+                        <span>选择文件</span>
+                        <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" hidden>
+                    </label>
+                </div>
+                <div class="upload-formats">支持 JPG、PNG、WEBP 格式</div>
+            </div>
+            <div class="progress-bar" id="progressBar" style="display: none;">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+        </div>
+
+        <!-- 处理区域 -->
+        <div class="workspace" id="workspace" style="display: none;">
+            <div class="workspace-header">
+                <button class="btn btn-secondary" id="resetBtn">
+                    <span>🔄</span> 重新上传
+                </button>
+                <div class="header-buttons">
+                    <button class="btn btn-download" id="downloadImageBtn">
+                        <span>📷</span> 下载图片
+                    </button>
+                    <button class="btn btn-download-svg" id="downloadSvgBtn">
+                        <span>📄</span> 下载SVG
+                    </button>
+                    <button class="btn btn-primary" id="inpaintAllBtn" style="display: none;">
+                        <span>🖌️</span> 修复所有文本
+                    </button>
+                </div>
+            </div>
+
+            <div class="canvas-container" id="canvasContainer">
+                <canvas id="imageCanvas"></canvas>
+                <svg id="bboxSvg" class="bbox-layer"></svg>
+            </div>
+
+            <!-- 文本列表 -->
+            <div class="text-list" id="textList"></div>
+        </div>
+
+        <!-- 操作面板 -->
+        <div class="action-panel" id="actionPanel" style="display: none;">
+            <div class="panel-header">
+                <h3>文本操作</h3>
+                <button class="close-btn" id="closePanel">&times;</button>
+            </div>
+            <div class="panel-content">
+                <div class="text-info">
+                    <label>当前文本：</label>
+                    <input type="text" id="editText" class="text-input">
+                </div>
+                <div class="panel-actions">
+                    <button class="btn btn-edit" id="editBtn">
+                        <span>✏️</span> 更改内容
+                    </button>
+                    <button class="btn btn-inpaint" id="inpaintBtn">
+                        <span>🎨</span> 掩码修复
+                    </button>
+                    <button class="btn btn-delete" id="deleteBtn">
+                        <span>🗑️</span> 删除文本框
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 日志面板 -->
+        <div class="log-panel" id="logPanel" style="display: none;">
+            <div class="panel-header">
+                <h3>📋 操作日志</h3>
+                <button class="close-btn" id="closeLogPanel">&times;</button>
+            </div>
+            <div class="panel-content">
+                <div class="log-actions">
+                    <button class="btn btn-refresh" id="refreshLogBtn">
+                        <span>🔄</span> 刷新
+                    </button>
+                    <button class="btn btn-download" id="downloadLogBtn">
+                        <span>💾</span> 下载日志
+                    </button>
+                </div>
+                <div class="log-list" id="logList"></div>
+            </div>
+        </div>
+
+        <!-- 遮罩层 -->
+        <div class="overlay" id="overlay" style="display: none;"></div>
+
+        <!-- 消息提示 -->
+        <div class="toast" id="toast"></div>
+    </div>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
