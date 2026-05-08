@@ -174,20 +174,35 @@ function renderBboxes() {
     
     currentBboxes.forEach((bbox, index) => {
         const [x1, y1, x2, y2] = bbox;
-        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        const boxWidth = x2 - x1;
+        const boxHeight = y2 - y1;
         
-        rect.setAttribute('x', x1);
-        rect.setAttribute('y', y1);
-        rect.setAttribute('width', x2 - x1);
-        rect.setAttribute('height', y2 - y1);
-        rect.setAttribute('fill', 'none');
-        rect.setAttribute('stroke', index === selectedIndex ? '#FF5722' : '#00E676');
-        rect.setAttribute('stroke-width', '3');
-        rect.setAttribute('data-index', index);
+        // 创建更大的不可见点击区域（向外扩展15px）
+        const clickPadding = 15;
+        const clickRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        clickRect.setAttribute('x', x1 - clickPadding);
+        clickRect.setAttribute('y', y1 - clickPadding);
+        clickRect.setAttribute('width', boxWidth + clickPadding * 2);
+        clickRect.setAttribute('height', boxHeight + clickPadding * 2);
+        clickRect.setAttribute('fill', 'transparent');
+        clickRect.setAttribute('stroke', 'none');
+        clickRect.setAttribute('data-index', index);
+        clickRect.style.cursor = 'pointer';
+        clickRect.addEventListener('click', () => selectBbox(index));
+        svg.appendChild(clickRect);
         
-        rect.addEventListener('click', () => selectBbox(index));
-        
-        svg.appendChild(rect);
+        // 创建实际显示的文本框
+        const displayRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        displayRect.setAttribute('x', x1);
+        displayRect.setAttribute('y', y1);
+        displayRect.setAttribute('width', boxWidth);
+        displayRect.setAttribute('height', boxHeight);
+        displayRect.setAttribute('fill', 'none');
+        displayRect.setAttribute('stroke', index === selectedIndex ? '#FF5722' : '#00E676');
+        displayRect.setAttribute('stroke-width', '3');
+        displayRect.setAttribute('data-index', index);
+        displayRect.style.pointerEvents = 'none'; // 让点击事件穿透到不可见层
+        svg.appendChild(displayRect);
     });
     
     // 确保 SVG 和 Canvas 尺寸一致
