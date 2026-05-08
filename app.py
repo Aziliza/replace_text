@@ -14,7 +14,7 @@ import logging
 from datetime import datetime
 from flask import Flask, render_template, request, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
-from main import detect_text_and_bboxes, inpaint_image_with_bboxes, render_text_to_svg
+from main import detect_text_and_bboxes, inpaint_image_with_bboxes, render_text_to_svg, generate_mask_from_bboxes
 
 app = Flask(__name__)
 
@@ -223,6 +223,8 @@ def inpaint():
     data = request.json
     filename = data.get('filename')
     bbox = data.get('bbox')
+    algorithm = data.get('algorithm', 'telea')
+    radius = data.get('radius', 3)
     
     if not filename or not bbox:
         log_operation('修复失败', '缺少必要参数', 'ERROR')
@@ -233,14 +235,18 @@ def inpaint():
         log_operation('修复失败', f'文件不存在: {filename}', 'ERROR')
         return jsonify({'error': '文件不存在'}), 404
     
-    log_operation('掩码修复', f'开始修复文本框: {bbox}')
+    log_operation('掩码修复', f'开始修复文本框: {bbox}, 算法: {algorithm}')
     
     try:
         unique_id = str(uuid.uuid4())
         output_filename = f"inpainted_{unique_id}.png"
         output_path = os.path.join(app.config['PROCESSED_FOLDER'], output_filename)
         
-        inpainted_img = inpaint_image_with_bboxes(filepath, [bbox], output_path)
+        inpainted_img = inpaint_image_with_bboxes(
+            filepath, [bbox], output_path,
+            inpaint_radius=radius,
+            method=algorithm
+        )
         
         img_bgr = cv2.cvtColor(inpainted_img, cv2.COLOR_RGB2BGR)
         result_base64 = img_to_base64(img_bgr)
@@ -257,11 +263,104 @@ def inpaint():
         return jsonify({'error': f'修复失败: {str(e)}'}), 500
 
 
+@app.route('/generate-mask', methods=['POST'])
+def generate_mask():
+    data = request.json
+    filename = data.get('filename')
+    bboxes = data.get('bboxes', [])
+    
+    if not filename:
+        log_operation('Mask生成失败', '缺少必要参数', 'ERROR')
+        return jsonify({'error': '缺少必要参数'}), 400
+    
+    filepath = get_file_path(filename)
+    if not filepath:
+        log_operation('Mask生成失败', f'文件不存在: {filename}', 'ERROR')
+        return jsonify({'error': '文件不存在'}), 404
+    
+    log_operation('Mask生成', f'开始生成Mask，包含 {len(bboxes)} 个文本框')
+    
+    try:
+        img = cv2.imread(filepath)
+        mask = generate_mask_from_bboxes(img.shape, bboxes)
+        
+        mask_colored = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
+        mask_base64 = img_to_base64(mask_colored)
+        
+        unique_id = str(uuid.uuid4())
+        mask_filename = f"mask_{unique_id}.png"
+        mask_path = os.path.join(app.config['PROCESSED_FOLDER'], mask_filename)
+        cv2.imwrite(mask_path, mask)
+        
+        log_operation('Mask生成', f'Mask生成完成: {mask_filename}')
+        
+        return jsonify({
+            'success': True,
+            'mask_filename': mask_filename,
+            'mask_preview': mask_base64
+        })
+    except Exception as e:
+        log_operation('Mask生成失败', str(e), 'ERROR')
+        return jsonify({'error': f'Mask生成失败: {str(e)}'}), 500
+
+
+@app.route('/inpaint-with-mask', methods=['POST'])
+def inpaint_with_mask():
+    data = request.json
+    filename = data.get('filename')
+    mask_base64 = data.get('mask')
+    algorithm = data.get('algorithm', 'lama')
+    radius = data.get('radius', 3)
+    
+    if not filename or not mask_base64:
+        log_operation('Mask修复失败', '缺少必要参数', 'ERROR')
+        return jsonify({'error': '缺少必要参数'}), 400
+    
+    filepath = get_file_path(filename)
+    if not filepath:
+        log_operation('Mask修复失败', f'文件不存在: {filename}', 'ERROR')
+        return jsonify({'error': '文件不存在'}), 404
+    
+    log_operation('Mask修复', f'开始使用Mask修复，算法: {algorithm}')
+    
+    try:
+        mask_data = base64.b64decode(mask_base64.split(',')[1] if ',' in mask_base64 else mask_base64)
+        nparr = np.frombuffer(mask_data, np.uint8)
+        mask = cv2.imdecode(nparr, cv2.IMREAD_GRAYSCALE)
+        
+        unique_id = str(uuid.uuid4())
+        output_filename = f"inpainted_mask_{unique_id}.png"
+        output_path = os.path.join(app.config['PROCESSED_FOLDER'], output_filename)
+        
+        inpainted_img = inpaint_image_with_bboxes(
+            filepath, [], output_path,
+            inpaint_radius=radius,
+            method=algorithm,
+            mask=mask
+        )
+        
+        img_bgr = cv2.cvtColor(inpainted_img, cv2.COLOR_RGB2BGR)
+        result_base64 = img_to_base64(img_bgr)
+        
+        log_operation('Mask修复', f'修复完成，保存为: {output_filename}')
+        
+        return jsonify({
+            'success': True,
+            'filename': output_filename,
+            'preview': result_base64
+        })
+    except Exception as e:
+        log_operation('Mask修复失败', str(e), 'ERROR')
+        return jsonify({'error': f'修复失败: {str(e)}'}), 500
+
+
 @app.route('/inpaint-multiple', methods=['POST'])
 def inpaint_multiple():
     data = request.json
     filename = data.get('filename')
     bboxes = data.get('bboxes', [])
+    algorithm = data.get('algorithm', 'telea')
+    radius = data.get('radius', 3)
     
     if not filename:
         log_operation('批量修复失败', '缺少必要参数', 'ERROR')
@@ -272,14 +371,18 @@ def inpaint_multiple():
         log_operation('批量修复失败', f'文件不存在: {filename}', 'ERROR')
         return jsonify({'error': '文件不存在'}), 404
     
-    log_operation('批量修复', f'开始修复 {len(bboxes)} 个文本框')
+    log_operation('批量修复', f'开始修复 {len(bboxes)} 个文本框, 算法: {algorithm}')
     
     try:
         unique_id = str(uuid.uuid4())
         output_filename = f"inpainted_{unique_id}.png"
         output_path = os.path.join(app.config['PROCESSED_FOLDER'], output_filename)
         
-        inpainted_img = inpaint_image_with_bboxes(filepath, bboxes, output_path)
+        inpainted_img = inpaint_image_with_bboxes(
+            filepath, bboxes, output_path,
+            inpaint_radius=radius,
+            method=algorithm
+        )
         
         img_bgr = cv2.cvtColor(inpainted_img, cv2.COLOR_RGB2BGR)
         result_base64 = img_to_base64(img_bgr)

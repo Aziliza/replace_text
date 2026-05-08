@@ -40,6 +40,8 @@ const clearCacheBtn = document.getElementById('clearCacheBtn');
 const refreshCacheBtn = document.getElementById('refreshCacheBtn');
 const cacheEntries = document.getElementById('cacheEntries');
 const cacheSize = document.getElementById('cacheSize');
+const algorithmSelect = document.getElementById('algorithmSelect');
+const algorithmSelectAll = document.getElementById('algorithmSelectAll');
 
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
@@ -319,7 +321,8 @@ function editTextContent() {
 async function inpaintSelected() {
     if (selectedIndex < 0) return;
     
-    showToast('正在修复...', 'info');
+    const algorithm = algorithmSelect.value;
+    showToast(`正在使用 ${algorithm.toUpperCase()} 算法修复...`, 'info');
     
     try {
         const response = await fetch('/inpaint', {
@@ -329,7 +332,8 @@ async function inpaintSelected() {
             },
             body: JSON.stringify({
                 filename: currentFilename,
-                bbox: currentBboxes[selectedIndex]
+                bbox: currentBboxes[selectedIndex],
+                algorithm: algorithm
             })
         });
         
@@ -340,7 +344,7 @@ async function inpaintSelected() {
             await loadImage(result.preview);
             currentFilename = result.filename;
             
-            showToast('图片修复成功！', 'success');
+            showToast(`图片修复成功！算法: ${algorithm.toUpperCase()}`, 'success');
             hidePanel();
         } else {
             showToast(result.error || '修复失败', 'error');
@@ -360,7 +364,8 @@ async function singleInpaint(index) {
 async function inpaintAll() {
     if (currentBboxes.length === 0) return;
     
-    showToast('正在修复所有文本...', 'info');
+    const algorithm = algorithmSelectAll.value;
+    showToast(`正在使用 ${algorithm.toUpperCase()} 算法修复所有文本...`, 'info');
     
     try {
         const response = await fetch('/inpaint-multiple', {
@@ -370,7 +375,8 @@ async function inpaintAll() {
             },
             body: JSON.stringify({
                 filename: currentFilename,
-                bboxes: currentBboxes
+                bboxes: currentBboxes,
+                algorithm: algorithm
             })
         });
         
@@ -381,7 +387,7 @@ async function inpaintAll() {
             await loadImage(result.preview);
             currentFilename = result.filename;
             
-            showToast('所有文本已从图片移除！', 'success');
+            showToast(`所有文本已从图片移除！算法: ${algorithm.toUpperCase()}`, 'success');
         } else {
             showToast(result.error || '修复失败', 'error');
         }
@@ -629,4 +635,291 @@ async function clearCache() {
     } catch (error) {
         showToast('清空缓存失败: ' + error.message, 'error');
     }
+}
+
+// Mask编辑相关变量
+let maskCanvas, maskCtx;
+let maskImage = null;
+let isDrawing = false;
+let currentTool = 'draw';
+let brushSize = 20;
+let viewMode = 'overlay';
+let initialMaskData = null;
+
+// Mask相关DOM元素
+const createMaskBtn = document.getElementById('createMaskBtn');
+const maskPanel = document.getElementById('maskPanel');
+const closeMaskPanel = document.getElementById('closeMaskPanel');
+const brushDrawBtn = document.getElementById('brushDrawBtn');
+const brushEraseBtn = document.getElementById('brushEraseBtn');
+const brushSizeSlider = document.getElementById('brushSize');
+const brushSizeValue = document.getElementById('brushSizeValue');
+const viewOverlayBtn = document.getElementById('viewOverlayBtn');
+const viewMaskBtn = document.getElementById('viewMaskBtn');
+const resetMaskBtn = document.getElementById('resetMaskBtn');
+const applyMaskBtn = document.getElementById('applyMaskBtn');
+
+// 添加Mask相关事件监听器
+function addMaskEventListeners() {
+    createMaskBtn.addEventListener('click', openMaskPanel);
+    closeMaskPanel.addEventListener('click', closeMaskPanelFunc);
+    
+    brushDrawBtn.addEventListener('click', () => setTool('draw'));
+    brushEraseBtn.addEventListener('click', () => setTool('erase'));
+    
+    brushSizeSlider.addEventListener('input', (e) => {
+        brushSize = parseInt(e.target.value);
+        brushSizeValue.textContent = brushSize;
+    });
+    
+    viewOverlayBtn.addEventListener('click', () => setViewMode('overlay'));
+    viewMaskBtn.addEventListener('click', () => setViewMode('mask'));
+    
+    resetMaskBtn.addEventListener('click', resetMask);
+    applyMaskBtn.addEventListener('click', applyMaskRepair);
+}
+
+// 调用添加Mask事件监听器
+addMaskEventListeners();
+
+// 在文件上传成功后显示createMaskBtn
+const originalLoadImage = loadImage;
+loadImage = function(base64Data) {
+    return originalLoadImage(base64Data).then(() => {
+        createMaskBtn.style.display = 'inline-flex';
+    });
+};
+
+// 打开Mask编辑面板
+async function openMaskPanel() {
+    if (!currentFilename) return;
+    
+    showToast('正在生成Mask...', 'info');
+    
+    try {
+        const response = await fetch('/generate-mask', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                filename: currentFilename,
+                bboxes: currentBboxes
+            })
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            await initMaskEditor(result.mask_preview);
+            maskPanel.style.display = 'flex';
+            overlay.style.display = 'block';
+            showToast('Mask生成成功！', 'success');
+        } else {
+            showToast(result.error || 'Mask生成失败', 'error');
+        }
+    } catch (error) {
+        showToast('Mask生成失败: ' + error.message, 'error');
+    }
+}
+
+// 初始化Mask编辑器
+async function initMaskEditor(maskBase64) {
+    maskCanvas = document.getElementById('maskCanvas');
+    maskCtx = maskCanvas.getContext('2d');
+    
+    // 加载Mask图片
+    const maskImg = new Image();
+    maskImg.onload = () => {
+        maskCanvas.width = maskImg.width;
+        maskCanvas.height = maskImg.height;
+        maskCtx.drawImage(maskImg, 0, 0);
+        
+        // 加载原始图片作为背景
+        maskImage = new Image();
+        maskImage.onload = () => {
+            drawMask();
+        };
+        maskImage.src = originalImage.src;
+    };
+    maskImg.src = 'data:image/png;base64,' + maskBase64;
+    
+    // 添加绘制事件监听
+    maskCanvas.addEventListener('mousedown', startDrawing);
+    maskCanvas.addEventListener('mousemove', draw);
+    maskCanvas.addEventListener('mouseup', stopDrawing);
+    maskCanvas.addEventListener('mouseout', stopDrawing);
+    
+    // 保存初始Mask数据
+    initialMaskData = maskBase64;
+}
+
+
+
+// 存储当前黑白Mask
+let currentMaskCanvas = null;
+let currentMaskCtx = null;
+
+// 初始化时创建
+const originalInitMaskEditor = initMaskEditor;
+initMaskEditor = async function(maskBase64) {
+    // 创建保存黑白Mask的Canvas
+    currentMaskCanvas = document.createElement('canvas');
+    currentMaskCtx = currentMaskCanvas.getContext('2d');
+    
+    await originalInitMaskEditor(maskBase64);
+    
+    // 初始化currentMaskCanvas
+    currentMaskCanvas.width = maskCanvas.width;
+    currentMaskCanvas.height = maskCanvas.height;
+    currentMaskCtx.drawImage(maskCanvas, 0, 0);
+};
+
+// 绘制Mask
+function drawMask() {
+    maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+    
+    if (viewMode === 'overlay') {
+        // 叠加模式：显示原图
+        if (maskImage) {
+            maskCtx.drawImage(maskImage, 0, 0);
+        }
+        
+        // 绘制半透明红色Mask
+        maskCtx.globalAlpha = 0.5;
+        maskCtx.fillStyle = '#ff0000';
+        
+        const imageData = currentMaskCtx.getImageData(0, 0, currentMaskCanvas.width, currentMaskCanvas.height);
+        const data = imageData.data;
+        
+        for (let i = 0; i < data.length; i += 4) {
+            const isWhite = data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200;
+            if (isWhite) {
+                data[i] = 255;
+                data[i + 1] = 0;
+                data[i + 2] = 0;
+                data[i + 3] = 128;
+            } else {
+                data[i + 3] = 0;
+            }
+        }
+        
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = currentMaskCanvas.width;
+        tempCanvas.height = currentMaskCanvas.height;
+        const tempCtx = tempCanvas.getContext('2d');
+        tempCtx.putImageData(imageData, 0, 0);
+        
+        maskCtx.drawImage(tempCanvas, 0, 0);
+        maskCtx.globalAlpha = 1;
+    } else {
+        // 仅Mask模式：显示黑白Mask
+        maskCtx.drawImage(currentMaskCanvas, 0, 0);
+    }
+}
+
+// 修改draw函数，在currentMaskCanvas上绘制
+const originalDraw = draw;
+draw = function(e) {
+    if (!isDrawing) return;
+    
+    const rect = maskCanvas.getBoundingClientRect();
+    const scaleX = currentMaskCanvas.width / rect.width;
+    const scaleY = currentMaskCanvas.height / rect.height;
+    
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    
+    // 在currentMaskCanvas上绘制
+    currentMaskCtx.globalCompositeOperation = 'source-over';
+    currentMaskCtx.fillStyle = currentTool === 'draw' ? '#ffffff' : '#000000';
+    currentMaskCtx.beginPath();
+    currentMaskCtx.arc(x, y, brushSize / 2, 0, Math.PI * 2);
+    currentMaskCtx.fill();
+    
+    // 更新显示
+    drawMask();
+};
+
+// 修改resetMask函数
+const originalResetMask = resetMask;
+resetMask = async function() {
+    if (!initialMaskData) return;
+    
+    const maskImg = new Image();
+    maskImg.onload = () => {
+        currentMaskCtx.clearRect(0, 0, currentMaskCanvas.width, currentMaskCanvas.height);
+        currentMaskCtx.drawImage(maskImg, 0, 0);
+        drawMask();
+        showToast('Mask已重置', 'success');
+    };
+    maskImg.src = 'data:image/png;base64,' + initialMaskData;
+};
+
+// 修改applyMaskRepair函数
+const originalApplyMaskRepair = applyMaskRepair;
+applyMaskRepair = async function() {
+    showToast('正在使用LAMA算法修复...', 'info');
+    
+    // 导出Mask为base64
+    const maskBase64 = currentMaskCanvas.toDataURL('image/png');
+    
+    try {
+        const response = await fetch('/inpaint-with-mask', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                filename: currentFilename,
+                mask: maskBase64,
+                algorithm: 'lama'
+            })
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            await loadImage(result.preview);
+            currentFilename = result.filename;
+            closeMaskPanelFunc();
+            showToast('LAMA修复成功！', 'success');
+        } else {
+            showToast(result.error || '修复失败', 'error');
+        }
+    } catch (error) {
+        showToast('修复失败: ' + error.message, 'error');
+    }
+};
+
+// 开始绘制
+function startDrawing(e) {
+    isDrawing = true;
+    draw(e);
+}
+
+// 停止绘制
+function stopDrawing() {
+    isDrawing = false;
+}
+
+// 设置工具
+function setTool(tool) {
+    currentTool = tool;
+    brushDrawBtn.classList.toggle('active', tool === 'draw');
+    brushEraseBtn.classList.toggle('active', tool === 'erase');
+}
+
+// 设置显示模式
+function setViewMode(mode) {
+    viewMode = mode;
+    viewOverlayBtn.classList.toggle('active', mode === 'overlay');
+    viewMaskBtn.classList.toggle('active', mode === 'mask');
+    drawMask();
+}
+
+// 关闭Mask面板
+function closeMaskPanelFunc() {
+    maskPanel.style.display = 'none';
+    overlay.style.display = 'none';
 }

@@ -1,7 +1,7 @@
 '''
 Author: qianyu
 Date: 2026-05-07 21:07:37
-LastEditTime: 2026-05-07 22:20:08
+LastEditTime: 2026-05-08 15:34:30
 '''
 import cv2
 import numpy as np
@@ -9,7 +9,50 @@ import base64
 import json
 import easyocr
 from typing import List, Dict, Tuple, Optional, Union
+from PIL import Image
+try:
+    from simple_lama_inpainting import SimpleLama
+    LAMA_AVAILABLE = True
+except ImportError:
+    LAMA_AVAILABLE = False
+    SimpleLama = None
 
+simple_lama = None
+
+def init_lama():
+    global simple_lama
+    if LAMA_AVAILABLE and simple_lama is None:
+        try:
+            simple_lama = SimpleLama(device="cuda")
+        except:
+            try:
+                simple_lama = SimpleLama(device="cpu")
+            except:
+                simple_lama = None
+
+def inpaint_with_lama(img_path: str, mask: np.ndarray) -> np.ndarray:
+    """
+    使用LAMA算法进行图像修复
+    """
+    if not LAMA_AVAILABLE or simple_lama is None:
+        init_lama()
+        if simple_lama is None:
+            raise RuntimeError("LAMA算法不可用")
+    
+    img_pil = Image.open(img_path).convert('RGB')
+    mask_pil = Image.fromarray(mask).convert('L')
+    result_pil = simple_lama(img_pil, mask_pil)
+    return np.array(result_pil)
+
+def generate_mask_from_bboxes(img_shape: Tuple[int, int], bboxes: List[List[int]]) -> np.ndarray:
+    """
+    根据文本框生成mask图像
+    """
+    mask = np.zeros(img_shape[:2], dtype="uint8")
+    for bbox in bboxes:
+        x1, y1, x2, y2 = bbox
+        cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
+    return mask
 
 def detect_text_and_bboxes(img_path: str, lang_list: List[str] = ['ch_sim', 'en']) -> Dict:
     """
@@ -61,7 +104,8 @@ def detect_text_and_bboxes(img_path: str, lang_list: List[str] = ['ch_sim', 'en'
 def inpaint_image_with_bboxes(img_path: str, bboxes: List[List[int]], 
                               output_path: Optional[str] = None,
                               inpaint_radius: int = 3,
-                              method: str = 'telea') -> np.ndarray:
+                              method: str = 'telea',
+                              mask: Optional[np.ndarray] = None) -> np.ndarray:
     """
     图像掩码生成与修复方法
     
@@ -74,7 +118,8 @@ def inpaint_image_with_bboxes(img_path: str, bboxes: List[List[int]],
         bboxes: 边界坐标列表，每个边界为 [x1, y1, x2, y2]
         output_path: 输出文件路径（可选）
         inpaint_radius: 修复半径，默认为3
-        method: 修复方法，'telea' 或 'ns'
+        method: 修复方法，支持 'telea', 'ns', 'gaussian', 'median', 'bilateral', 'lama'
+        mask: 可选的自定义mask，如果提供则不通过bboxes生成
         
     Returns:
         np.ndarray: 修复后的图像
@@ -85,18 +130,38 @@ def inpaint_image_with_bboxes(img_path: str, bboxes: List[List[int]],
     
     img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
     
-    mask = np.zeros(img_rgb.shape[:2], dtype="uint8")
+    if mask is None:
+        mask = np.zeros(img_rgb.shape[:2], dtype="uint8")
+        for bbox in bboxes:
+            x1, y1, x2, y2 = bbox
+            cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
     
-    for bbox in bboxes:
-        x1, y1, x2, y2 = bbox
-        cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
-    
-    if method == 'telea':
+    if method == 'lama':
+        inpainted_img = inpaint_with_lama(img_path, mask)
+    elif method == 'telea':
         inpaint_method = cv2.INPAINT_TELEA
-    else:
+        inpainted_img = cv2.inpaint(img_rgb, mask, inpaint_radius, inpaint_method)
+    elif method == 'ns':
         inpaint_method = cv2.INPAINT_NS
-    
-    inpainted_img = cv2.inpaint(img_rgb, mask, inpaint_radius, inpaint_method)
+        inpainted_img = cv2.inpaint(img_rgb, mask, inpaint_radius, inpaint_method)
+    elif method == 'gaussian':
+        kernel_size = inpaint_radius * 2 + 1
+        inpainted_img = cv2.GaussianBlur(img_rgb, (kernel_size, kernel_size), 0)
+        inpainted_img = cv2.bitwise_and(inpainted_img, inpainted_img, mask=mask) + \
+                       cv2.bitwise_and(img_rgb, img_rgb, mask=cv2.bitwise_not(mask))
+    elif method == 'median':
+        kernel_size = inpaint_radius * 2 + 1
+        inpainted_img = cv2.medianBlur(img_rgb, kernel_size)
+        inpainted_img = cv2.bitwise_and(inpainted_img, inpainted_img, mask=mask) + \
+                       cv2.bitwise_and(img_rgb, img_rgb, mask=cv2.bitwise_not(mask))
+    elif method == 'bilateral':
+        diameter = inpaint_radius * 2 + 1
+        inpainted_img = cv2.bilateralFilter(img_rgb, diameter, 75, 75)
+        inpainted_img = cv2.bitwise_and(inpainted_img, inpainted_img, mask=mask) + \
+                       cv2.bitwise_and(img_rgb, img_rgb, mask=cv2.bitwise_not(mask))
+    else:
+        inpaint_method = cv2.INPAINT_TELEA
+        inpainted_img = cv2.inpaint(img_rgb, mask, inpaint_radius, inpaint_method)
     
     if output_path:
         cv2.imwrite(output_path, cv2.cvtColor(inpainted_img, cv2.COLOR_RGB2BGR))

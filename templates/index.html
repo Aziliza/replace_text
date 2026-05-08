@@ -47,6 +47,20 @@
                     <span>🔄</span> 重新上传
                 </button>
                 <div class="header-buttons">
+                    <div class="algorithm-selection-inline">
+                        <label>修复算法：</label>
+                        <select id="algorithmSelectAll" class="algorithm-select-inline">
+                            <option value="lama">LAMA</option>
+                            <option value="telea">TELEA</option>
+                            <option value="ns">NS</option>
+                            <option value="gaussian">Gaussian</option>
+                            <option value="median">Median</option>
+                            <option value="bilateral">Bilateral</option>
+                        </select>
+                    </div>
+                    <button class="btn btn-mask" id="createMaskBtn" style="display: none;">
+                        <span>🎭</span> 创建Mask
+                    </button>
                     <button class="btn btn-download" id="downloadImageBtn">
                         <span>📷</span> 下载图片
                     </button>
@@ -78,6 +92,17 @@
                 <div class="text-info">
                     <label>当前文本：</label>
                     <input type="text" id="editText" class="text-input">
+                </div>
+                <div class="algorithm-selection">
+                    <label>修复算法：</label>
+                    <select id="algorithmSelect" class="algorithm-select">
+                        <option value="lama">LAMA - 先进AI修复</option>
+                        <option value="telea">TELEA - 快速 marching 方法</option>
+                        <option value="ns">NS - Navier-Stokes 方法</option>
+                        <option value="gaussian">Gaussian - 高斯模糊</option>
+                        <option value="median">Median - 中值滤波</option>
+                        <option value="bilateral">Bilateral - 双边滤波</option>
+                    </select>
                 </div>
                 <div class="panel-actions">
                     <button class="btn btn-edit" id="editBtn">
@@ -138,6 +163,56 @@
                     </button>
                     <button class="btn btn-refresh" id="refreshCacheBtn">
                         <span>🔄</span> 刷新统计
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Mask编辑面板 -->
+        <div class="mask-panel" id="maskPanel" style="display: none;">
+            <div class="panel-header">
+                <h3>🎭 Mask编辑</h3>
+                <button class="close-btn" id="closeMaskPanel">&times;</button>
+            </div>
+            <div class="panel-content">
+                <div class="mask-tools">
+                    <div class="tool-group">
+                        <label>画笔工具：</label>
+                        <div class="tool-buttons">
+                            <button class="btn btn-tool active" id="brushDrawBtn" data-tool="draw">
+                                <span>✏️</span> 绘制
+                            </button>
+                            <button class="btn btn-tool" id="brushEraseBtn" data-tool="erase">
+                                <span>🧹</span> 擦除
+                            </button>
+                        </div>
+                    </div>
+                    <div class="tool-group">
+                        <label>画笔大小：</label>
+                        <input type="range" id="brushSize" min="5" max="100" value="20">
+                        <span id="brushSizeValue">20</span>
+                    </div>
+                    <div class="tool-group">
+                        <label>显示模式：</label>
+                        <div class="tool-buttons">
+                            <button class="btn btn-tool active" id="viewOverlayBtn" data-view="overlay">
+                                <span>🖼️</span> 叠加
+                            </button>
+                            <button class="btn btn-tool" id="viewMaskBtn" data-view="mask">
+                                <span>⬜</span> 仅Mask
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="mask-canvas-container">
+                    <canvas id="maskCanvas"></canvas>
+                </div>
+                <div class="mask-actions">
+                    <button class="btn btn-secondary" id="resetMaskBtn">
+                        <span>🔄</span> 重置Mask
+                    </button>
+                    <button class="btn btn-primary" id="applyMaskBtn">
+                        <span>✨</span> 应用修复
                     </button>
                 </div>
             </div>
