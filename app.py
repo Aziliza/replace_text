@@ -5,6 +5,8 @@ Description: 文本替换网页应用后端
 '''
 import os
 import uuid
+import json
+import hashlib
 import cv2
 import numpy as np
 import base64
@@ -19,16 +21,21 @@ app = Flask(__name__)
 UPLOAD_FOLDER = 'uploads'
 PROCESSED_FOLDER = 'processed'
 LOG_FOLDER = 'logs'
+CACHE_FOLDER = 'cache'
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(PROCESSED_FOLDER, exist_ok=True)
 os.makedirs(LOG_FOLDER, exist_ok=True)
+os.makedirs(CACHE_FOLDER, exist_ok=True)
 
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['PROCESSED_FOLDER'] = PROCESSED_FOLDER
 app.config['LOG_FOLDER'] = LOG_FOLDER
+app.config['CACHE_FOLDER'] = CACHE_FOLDER
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
+
+CACHE_FILE = os.path.join(CACHE_FOLDER, 'detection_cache.json')
 
 # 日志配置
 log_filename = os.path.join(LOG_FOLDER, f'app_{datetime.now().strftime("%Y%m%d")}.log')
@@ -65,6 +72,62 @@ def log_operation(action, message, level='INFO'):
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+
+def calculate_file_hash(filepath):
+    '''计算文件的MD5哈希值'''
+    hasher = hashlib.md5()
+    with open(filepath, 'rb') as f:
+        while True:
+            chunk = f.read(8192)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def load_cache():
+    '''加载缓存数据'''
+    if os.path.exists(CACHE_FILE):
+        try:
+            with open(CACHE_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+
+def save_cache(cache_data):
+    '''保存缓存数据'''
+    try:
+        with open(CACHE_FILE, 'w', encoding='utf-8') as f:
+            json.dump(cache_data, f, ensure_ascii=False, indent=2)
+        return True
+    except Exception as e:
+        logger.error(f'保存缓存失败: {e}')
+        return False
+
+
+def get_cached_detection(file_hash):
+    '''获取缓存的文本检测结果'''
+    cache = load_cache()
+    if file_hash in cache:
+        return cache[file_hash]
+    return None
+
+
+def set_cached_detection(file_hash, detection_result):
+    '''缓存文本检测结果'''
+    cache = load_cache()
+    cache[file_hash] = detection_result
+    return save_cache(cache)
+
+
+def clear_cache():
+    '''清空缓存'''
+    if os.path.exists(CACHE_FILE):
+        os.remove(CACHE_FILE)
+    return True
 
 
 def get_file_path(filename):
@@ -124,10 +187,17 @@ def upload_file():
         log_operation('文件上传', f'成功上传文件: {filename} -> {new_filename}')
         
         try:
-            detection_result = detect_text_and_bboxes(filepath)
-            log_operation('文本检测', f'检测到 {len(detection_result["texts"])} 个文本框')
+            file_hash = calculate_file_hash(filepath)
+            cached_result = get_cached_detection(file_hash)
             
-            # 返回原始图片而非带框图片
+            if cached_result:
+                log_operation('缓存命中', f'使用缓存的文本检测结果: {file_hash[:8]}...')
+                detection_result = cached_result
+            else:
+                detection_result = detect_text_and_bboxes(filepath)
+                set_cached_detection(file_hash, detection_result)
+                log_operation('文本检测', f'检测到 {len(detection_result["texts"])} 个文本框')
+            
             img = cv2.imread(filepath)
             img_bgr = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
             preview_base64 = img_to_base64(img_bgr)
@@ -307,6 +377,35 @@ def download_logs():
             return jsonify({'error': '没有找到日志文件'}), 404
     except Exception as e:
         log_operation('日志下载失败', str(e), 'ERROR')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/cache/stats', methods=['GET'])
+def get_cache_stats():
+    '''获取缓存统计信息'''
+    cache = load_cache()
+    cache_size = len(cache)
+    cache_file_size = os.path.getsize(CACHE_FILE) if os.path.exists(CACHE_FILE) else 0
+    
+    return jsonify({
+        'success': True,
+        'cache_entries': cache_size,
+        'cache_file_size': f"{cache_size / 1024:.2f} KB" if cache_file_size > 0 else "0 KB"
+    })
+
+
+@app.route('/cache/clear', methods=['POST'])
+def clear_cache_endpoint():
+    '''清空缓存'''
+    try:
+        clear_cache()
+        log_operation('缓存管理', '缓存已清空')
+        return jsonify({
+            'success': True,
+            'message': '缓存已清空'
+        })
+    except Exception as e:
+        log_operation('缓存清空失败', str(e), 'ERROR')
         return jsonify({'error': str(e)}), 500
 
 

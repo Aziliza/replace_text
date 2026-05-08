@@ -15,6 +15,9 @@
                 <button class="btn btn-log" id="showLogBtn">
                     <span>📋</span> 查看日志
                 </button>
+                <button class="btn btn-cache" id="showCacheBtn">
+                    <span>💾</span> 缓存管理
+                </button>
             </div>
         </header>
 
@@ -106,6 +109,37 @@
                     </button>
                 </div>
                 <div class="log-list" id="logList"></div>
+            </div>
+        </div>
+
+        <!-- 缓存面板 -->
+        <div class="cache-panel" id="cachePanel" style="display: none;">
+            <div class="panel-header">
+                <h3>💾 缓存管理</h3>
+                <button class="close-btn" id="closeCachePanel">&times;</button>
+            </div>
+            <div class="panel-content">
+                <div class="cache-info">
+                    <p>缓存用于存储已上传图片的文本识别结果，避免重复解析。</p>
+                    <div class="cache-stats">
+                        <div class="stat-item">
+                            <span class="stat-label">缓存条目：</span>
+                            <span class="stat-value" id="cacheEntries">0</span>
+                        </div>
+                        <div class="stat-item">
+                            <span class="stat-label">缓存大小：</span>
+                            <span class="stat-value" id="cacheSize">0 KB</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="cache-actions">
+                    <button class="btn btn-clear-cache" id="clearCacheBtn">
+                        <span>🗑️</span> 清空缓存
+                    </button>
+                    <button class="btn btn-refresh" id="refreshCacheBtn">
+                        <span>🔄</span> 刷新统计
+                    </button>
+                </div>
             </div>
         </div>
 

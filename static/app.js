@@ -33,6 +33,13 @@ const refreshLogBtn = document.getElementById('refreshLogBtn');
 const downloadLogBtn = document.getElementById('downloadLogBtn');
 const logList = document.getElementById('logList');
 const deleteBtn = document.getElementById('deleteBtn');
+const showCacheBtn = document.getElementById('showCacheBtn');
+const cachePanel = document.getElementById('cachePanel');
+const closeCachePanel = document.getElementById('closeCachePanel');
+const clearCacheBtn = document.getElementById('clearCacheBtn');
+const refreshCacheBtn = document.getElementById('refreshCacheBtn');
+const cacheEntries = document.getElementById('cacheEntries');
+const cacheSize = document.getElementById('cacheSize');
 
 // 初始化
 document.addEventListener('DOMContentLoaded', () => {
@@ -80,6 +87,11 @@ function initEventListeners() {
     closeLogPanel.addEventListener('click', hideLogPanel);
     refreshLogBtn.addEventListener('click', refreshLogs);
     downloadLogBtn.addEventListener('click', downloadLogs);
+    
+    showCacheBtn.addEventListener('click', showCachePanel);
+    closeCachePanel.addEventListener('click', hideCachePanel);
+    clearCacheBtn.addEventListener('click', clearCache);
+    refreshCacheBtn.addEventListener('click', loadCacheStats);
 }
 
 // 文件选择处理
@@ -564,5 +576,57 @@ async function downloadLogs() {
         showToast('日志下载成功！', 'success');
     } catch (error) {
         showToast('下载日志失败: ' + error.message, 'error');
+    }
+}
+
+// 显示缓存面板
+function showCachePanel() {
+    cachePanel.style.display = 'block';
+    overlay.style.display = 'block';
+    loadCacheStats();
+}
+
+// 隐藏缓存面板
+function hideCachePanel() {
+    cachePanel.style.display = 'none';
+    overlay.style.display = 'none';
+}
+
+// 加载缓存统计信息
+async function loadCacheStats() {
+    try {
+        const response = await fetch('/cache/stats');
+        const result = await response.json();
+        
+        if (result.success) {
+            cacheEntries.textContent = result.cache_entries;
+            cacheSize.textContent = result.cache_file_size;
+        }
+    } catch (error) {
+        showToast('加载缓存统计失败: ' + error.message, 'error');
+    }
+}
+
+// 清空缓存
+async function clearCache() {
+    if (!confirm('确定要清空所有缓存吗？这将导致已上传的图片需要重新解析。')) {
+        return;
+    }
+    
+    try {
+        const response = await fetch('/cache/clear', {
+            method: 'POST'
+        });
+        
+        const result = await response.json();
+        
+        if (result.success) {
+            showToast('缓存已清空', 'success');
+            loadCacheStats();
+        } else {
+            showToast(result.error || '清空缓存失败', 'error');
+        }
+    } catch (error) {
+        showToast('清空缓存失败: ' + error.message, 'error');
     }
 }
