@@ -154,8 +154,6 @@ header h1 {
 
 #imageCanvas {
     display: block;
-    max-width: 100%;
-    height: auto;
 }
 
 .bbox-layer {
@@ -163,14 +161,10 @@ header h1 {
     top: 0;
     left: 0;
     pointer-events: none;
-    width: 100%;
-    height: 100%;
 }
 
 .bbox-layer svg {
     display: block;
-    max-width: 100%;
-    height: auto;
 }
 
 .bbox-layer rect {

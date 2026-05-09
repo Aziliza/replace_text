@@ -219,9 +219,17 @@ function renderBboxes() {
         svg.appendChild(displayRect);
     });
     
-    // 确保 SVG 和 Canvas 尺寸一致
+    // 确保 SVG 和 Canvas 尺寸完全一致
     svg.style.width = canvas.offsetWidth + 'px';
     svg.style.height = canvas.offsetHeight + 'px';
+    
+    // 使用 ResizeObserver 监听 canvas 尺寸变化
+    if (!window.canvasResizeObserver) {
+        window.canvasResizeObserver = new ResizeObserver(() => {
+            renderBboxes();
+        });
+        window.canvasResizeObserver.observe(canvas);
+    }
 }
 
 // 选择文本框
